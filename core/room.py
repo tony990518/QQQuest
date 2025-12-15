@@ -54,9 +54,13 @@ class RoomParameter(BaseModel):
         return flags.get(self.value_type, "-es")
 
 
-    def to_transport(self) -> Dict[str, Any]:
+    def to_transport(
+        self,
+        device_meta_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
         """
         序列化參數用於網路傳輸：device_values 由 dict 轉為 list[{device_id,value}]
+        如果提供 device_meta_map，可附帶 device_num 等其他元數據。
         """
         data = self.model_dump()
         if self.device_values:
@@ -69,11 +73,19 @@ class RoomParameter(BaseModel):
                 else:
                     v = value
                     rot = None
-                device_list.append({
+
+                device_entry = {
                     'device_id': dev_id,
                     'value': v,
                     'rotation_value': rot
-                })
+                }
+
+                if device_meta_map and dev_id in device_meta_map:
+                    meta = device_meta_map[dev_id]
+                    if meta.get('num') is not None:
+                        device_entry['device_num'] = meta['num']
+
+                device_list.append(device_entry)
             data['device_values'] = device_list
         else:
             data['device_values'] = []
@@ -193,4 +205,3 @@ class Room(BaseModel):
         if 'updated_at' in data and isinstance(data['updated_at'], str):
             data['updated_at'] = datetime.fromisoformat(data['updated_at'])
         return cls(**data)
-

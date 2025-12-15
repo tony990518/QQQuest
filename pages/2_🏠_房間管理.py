@@ -304,6 +304,7 @@ def edit_room_dialog(room: Room):
         new_global_value = current_param.global_value
         import copy
         new_device_values = copy.deepcopy(current_param.device_values)
+        device_meta_map = {}
 
         if is_global:
             new_global_value = render_input("全域值", current_param.global_value, "global")
@@ -312,6 +313,13 @@ def edit_room_dialog(room: Room):
             # 獲取房間內設備
             registry_devices = st.session_state.device_registry.get_all_devices()
             room_devices = [d for d in registry_devices if d.device_id in room_buffer.device_ids]
+            device_meta_map = {}
+            for d in room_devices:
+                device_num = d.alias or d.name
+                if device_num:
+                    device_meta_map[d.device_id] = {
+                        "num": device_num,
+                    }
             
             if not room_devices:
                 st.warning("此房間內沒有設備")
@@ -374,7 +382,7 @@ def edit_room_dialog(room: Room):
                             # 構建 payload
                             command_type = "send_params" # 重用協議，或者單獨定義 "update_param"?
                             # 用戶請求是 "send parameters"，可以是一個 list 包含單個 param
-                            data = [live_param.to_transport()]
+                            data = [live_param.to_transport(device_meta_map=device_meta_map)]
                             
                             success, response = client.send_command(command_type, data)
                             if success:
@@ -973,7 +981,7 @@ def execute_action_on_room_dialog(room: Room):
                     device_id_map = {d.connection_string: d.device_id for d in online_devices}
                     room_info['device_id_map'] = device_id_map
                 
-                # 準備設備參數映射 (用於 device_ip 等)
+                # 準備設備參數映射
                 # 即使沒有房間參數，我們也想發送 device_id/ip 給應用
                 if 'device_id_map' not in room_info:
                      room_info['device_id_map'] = {d.connection_string: d.device_id for d in online_devices}
@@ -1653,6 +1661,15 @@ def room_view_dialog(room: Room):
                 help="選擇要發送的命令類型",
                 key=f"command_type_{room.room_id}"
             )
+
+            # 準備 device_id -> meta(num) 對應表，供參數序列化時附帶 device_num
+            device_meta_map = {}
+            for d in st.session_state.device_registry.get_all_devices():
+                device_num = d.alias or d.name
+                if device_num:
+                    device_meta_map[d.device_id] = {
+                        "num": device_num,
+                    }
             
             # 命令數據輸入
             command_data = None
@@ -1671,7 +1688,7 @@ def room_view_dialog(room: Room):
             elif command_type == "send_params":
 
                 # 序列化所有參數
-                params_list = [p.to_transport() for p in room.parameters] if room.parameters else []
+                params_list = [p.to_transport(device_meta_map=device_meta_map) for p in room.parameters] if room.parameters else []
                 # 構建完整 payload (如果需要包裹在某個 key 中，例如 'parameters')
                 # 根據用戶描述："send parameters will put all room parameters in json way"
                 # 我們發送一個包含 parameters 列表的 JSON
@@ -1712,7 +1729,7 @@ def room_view_dialog(room: Room):
                                         st.stop()
                                 elif command_type == "send_params":
                                     # 直接使用參數列表
-                                    data = [p.to_transport() for p in room.parameters] if room.parameters else []
+                                    data = [p.to_transport(device_meta_map=device_meta_map) for p in room.parameters] if room.parameters else []
                                 
                                 # 發送命令
                                 success, response = client.send_command(command_type, data)
